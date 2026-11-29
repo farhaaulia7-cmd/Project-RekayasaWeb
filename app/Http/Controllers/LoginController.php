@@ -11,7 +11,6 @@ use Illuminate\Support\Facades\Validator;
 
 class LoginController extends Controller
 {
-    //
     public function index()
     {
         if (Auth::check()) {
@@ -30,8 +29,13 @@ class LoginController extends Controller
 
         if (Auth::attempt($credentials)) {
             $request->session()->regenerate();
+            /** @var User $user */
+            $user = Auth::user();
+            $user->tokens()->where('name', 'web_admin_token')->delete();
+            $token = $user->createToken('web_admin_token')->plainTextToken;
+            session(['api_token' => $token]);
 
-            return redirect()->route('admin.home'); 
+            return redirect()->route('admin.home');
         } else {
             Session::flash('error', 'Email atau Password salah');
 
@@ -41,6 +45,13 @@ class LoginController extends Controller
 
     public function actionLogout(Request $request)
     {
+        if (Auth::check()) {
+            /** @var User $user */
+            $user = Auth::user();
+            $user->tokens()->where('name', 'web_admin_token')->delete();
+        }
+
+        $request->session()->forget('api_token');
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -53,7 +64,7 @@ class LoginController extends Controller
         $validatedData = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|confirmed',
+            'password' => 'required|string|confirmed|min:6',
         ]);
 
         if ($validatedData->fails()) {
@@ -63,8 +74,8 @@ class LoginController extends Controller
         try {
             $user = User::create([
                 'name' => $request->name,
-                'email' => $request->email,
-                'password' => bcrypt($request->password),
+                'email' => strtolower(trim($request->email)),
+                'password' => Hash::make($request->password),
             ]);
 
             $token = $user->createToken('auth_token')->plainTextToken;
@@ -79,12 +90,13 @@ class LoginController extends Controller
                 ],
                 201
             );
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            report($e);
+
             return response()->json(
                 [
                     'success' => false,
                     'message' => 'registrasi gagal',
-                    'error' => $e->getMessage(),
                 ],
                 500
             );
@@ -93,12 +105,12 @@ class LoginController extends Controller
 
     public function loginApi(Request $request)
     {
-        $credentials = $request->validate([
+        $request->validate([
             'email' => 'required|email',
             'password' => 'required',
         ]);
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::where('email', strtolower(trim($request->email)))->first();
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             return response()->json(
@@ -131,7 +143,7 @@ class LoginController extends Controller
 
     public function logoutApi(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $request->user()?->currentAccessToken()?->delete();
 
         return response()->json(
             [
