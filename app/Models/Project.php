@@ -14,7 +14,7 @@ class Project extends Model
 
 
     protected $fillable = [
-        'tittle',
+        'title',
         'description',
         'teknologi',
         'image',
